@@ -1,0 +1,68 @@
+name: ML Pipeline with Gatekeeper
+
+on:
+  push:
+    branches:
+      - main
+      - dev
+  workflow_dispatch:
+
+jobs:
+  linter:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install linting tools
+        run: pip install flake8
+
+      - name: Run Flake8 Linter
+        run: flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+
+  train:
+    needs: linter
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[run-train]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install Dependencies
+        run: pip install -r requirements.txt
+
+      - name: Train Model
+        run: python train.py
+
+      - name: Upload error logs on failure
+        if: failure()
+        run: |
+          echo "=== Training Failure Report ===" > error_logs.txt
+          echo "Timestamp: $(date -u)" >> error_logs.txt
+          echo "Branch: ${{ github.ref }}" >> error_logs.txt
+          echo "Commit: ${{ github.sha }}" >> error_logs.txt
+          echo "Commit Message: ${{ github.event.head_commit.message }}" >> error_logs.txt
+          echo "Runner OS: ${{ runner.os }}" >> error_logs.txt
+          echo "===============================" >> error_logs.txt
+          echo "The training job failed. Check the logs above for details." >> error_logs.txt
+
+      - name: Upload error_logs.txt artifact
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: error-logs
+          path: error_logs.txt
+
+      - name: Cleanup temporary cloud volumes
+        if: always()
+        run: echo "Cleaning up temporary cloud volumes..."
